@@ -213,7 +213,7 @@ Naming a `.sNp` file on the command line opens the GUI on it instead of the exam
 | `wpd_ihp-sg13g2.s3p` | order 7, RMS error 6.0e-5 | order 11: 4.4e-6 |
 | `blc_ihp-sg13g2.s4p` | order 9, RMS error 3.4e-6 | order 11: 2.0e-8, order 13: 1.8e-6 |
 
-A higher order is not always better, as the second row shows: its fit at order 13 is not passive by itself, and enforcement costs accuracy. So try a few orders and compare the RMS error. The fit is not checked between the data points, so keep the order well below the number of points. If the pole relocation runs out of iterations, the message line says so. When enforcement falls back to a refit at a lower order, the *order* line shows that one.
+A higher order is not always better, as the second row shows: its fit at order 13 is not passive by itself, and enforcement costs accuracy. So try a few orders and compare the RMS error. The RMS error is taken at the data points only, and an order close to twice their number fits them exactly and is wrong between them. So keep the order well below the number of points. An order that the points cannot determine, above twice their number less one, is refused. If the pole relocation runs out of iterations, the message line says so. When enforcement falls back to a lower order, the *order* line shows that one and the message line names both.
 
 The window has no control for it. A saved design with `fixed_order` set to `true` fits at exactly its *Max order*, and the message line names it.
 

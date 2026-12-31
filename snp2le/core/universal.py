@@ -535,8 +535,16 @@ def _fixed_fit(net, order: int, report=null_progress, notes=None):
     poles off, so a higher cap changes nothing: wpd_ihp-sg13g2.s3p ends at order 7 at every cap
     from 9 on.  The start has the 3 real poles of auto_fit's (2 at an even order), and below
     order 9 the counts _auto_fit starts from.  Relocation may trade a pair for two real poles or
-    back, which keeps the order."""
+    back, which keeps the order.
+
+    Each response has order + 1 unknowns and two real equations per frequency point.  With more
+    unknowns than equations a fit is exact at the points and arbitrary between them, so such an
+    order is refused."""
     order = max(2, int(order))
+    if order + 1 > 2 * len(net.f):
+        raise ValueError(f"the fixed model order {order} has more unknowns than {len(net.f)} "
+                         f"frequency points determine, the highest order is {2 * len(net.f) - 1}, "
+                         f"and a sound fit stays well below it")
     n_real = order % 2 + (2 if order >= _AUTO_FIT_INIT_ORDER else 0)
     vf = VectorFitting(net)
     report(0.0, "vector fitting")
@@ -548,9 +556,11 @@ def _fixed_fit(net, order: int, report=null_progress, notes=None):
                          f"points ({exc}), try a lower order") from exc
     # vector_fit converges on two small changes in a row, and says only through a warning, which
     # is muted, that it ran out of iterations first
-    if (notes is not None and len(vf.d_res_history) >= vf.max_iterations
-            and max(vf.delta_max_history[-2:]) >= vf.max_tol):
-        notes.append(f"the pole relocation did not converge in {vf.max_iterations} iterations at "
+    limit, tol = getattr(vf, "max_iterations", None), getattr(vf, "max_tol", None)
+    changes = getattr(vf, "delta_max_history", None) or []
+    if (notes is not None and limit and tol and len(changes) >= limit
+            and max(changes[-2:]) >= tol):
+        notes.append(f"the pole relocation did not converge in {limit} iterations at "
                      f"the fixed model order {order}, so check the fit or try another order")
     report(1.0, "vector fitting done")
     return vf
@@ -612,7 +622,7 @@ def _enforce_passivity_path(vf, net, ceiling: float = PASSIVITY_CEILING_DEFAULT,
        wins, except that with `prefer_strict` (thermal noise asked for) a strictly passive
        candidate beats one that only meets a raised ceiling, since only it can carry the
        noise generator.  `max_order` defaults to the fit's own model order, and with
-       `fixed_order` the refit has exactly that order.
+       `fixed_order` the refit starts at exactly that order, which its own enforcement may lower.
     A candidate is kept only if it clears the ceiling *and* still resembles the data
     (`rms < _USABLE_RMS`).  Otherwise the accurate near-passive fit is returned.  That
     guard matters more at a raised ceiling, not less: a model whose violation band runs
@@ -707,6 +717,8 @@ def _enforce_passivity_path(vf, net, ceiling: float = PASSIVITY_CEILING_DEFAULT,
             refit = _fixed_fit if fixed_order else _auto_fit
             cand = refit(dc_net, max_order, _span(report, (n + 0.5) / (n + 1),
                                                   (n + 0.8) / (n + 1)), notes)
+            if fixed_order:                        # the first fit may have left the same note
+                notes = [f"refit with the 0 Hz point: {note}" for note in notes]
             cand, _, _, how = _enforce_passivity_path(
                 cand, dc_net, ceiling, _span(report, (n + 0.8) / (n + 1), (n + 0.95) / (n + 1)),
                 prefer_strict=prefer_strict, convex_max_states=convex_max_states)

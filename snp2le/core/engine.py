@@ -236,8 +236,10 @@ def _convert_universal(state, net, res, track, dc_net=None, dc_s=None):
     res.rms_error = fit.rms_error
     res.messages = fit.messages
     if state.fixed_order:
-        res.messages.append(f"fixed order: fitted at model order {max(2, int(state.max_order))}, "
-                            f"without the order search")
+        order = max(2, int(state.max_order))
+        res.messages.append(f"fixed order: fitted at model order {order}, without the order search"
+                            + ("" if res.model_order == order else
+                               f", passivity enforcement fell back to order {res.model_order}"))
     limit = _convex_limit(state)
     if state.enforce_passivity and limit != ConverterState.convex_max_states:
         res.messages.append((f"convex refit limit {limit} states" if limit else "convex refit off")
