@@ -5,8 +5,8 @@
 Dark title bar: title + version, then (right) the two-segment View switch
 (Design & Schematic | Plot) + Help.
 Light controls row: Load .sNp, Mode (Universal / Structure), Structure, Max
-order, Enforce passivity, Passivity ceiling, Thermal noise, Fit range (GHz).  Structures that
-do not match the loaded port count are greyed out so an invalid choice can never be made, and
+order, Fixed order, Enforce passivity, Passivity ceiling, Thermal noise, Fit range (GHz).
+Structures that do not match the loaded port count are greyed out so an invalid choice can never be made, and
 the passivity ceiling is greyed out (pinned to its strict default) while passivity is not
 enforced.
 """
@@ -29,7 +29,7 @@ _DISABLED_GREY = QtGui.QColor(DISABLED_FG)     # greyed-out dropdown items
 # Smallest gap between neighbouring controls.  A wider window spreads its spare width over
 # every gap (TopBar._fill_gaps), so these set only the narrowest bar, which has to fit a
 # maximized window on a 1920 px screen: 1914 px under WSLg, where a wider bar makes Wayland
-# abort the app.  The bar needs 1744 px in the IIC-OSIC-TOOLS container (Sans Serif 9).
+# abort the app.  The bar needs 1808 px in the IIC-OSIC-TOOLS container (Sans Serif 9).
 _GAP = 12
 _DIVIDER_PAD = 8           # added to the gap on each side of the divider
 _DIVIDER_SHARE = 2         # the divider's gaps take this many shares of the spare width
@@ -316,6 +316,17 @@ class TopBar(QtWidgets.QWidget):
             "in brackets, its pole count, where a conjugate pair counts once.\n"
             "Raise it for a closer fit and a longer netlist.")
 
+        # next to Max order, whose meaning it changes from a limit to the order itself
+        self.fixed_order = QtWidgets.QCheckBox("Fixed\norder")
+        self.fixed_order.setObjectName("wrapCheck")
+        self.fixed_order.setChecked(False)
+        self.fixed_order.setToolTip(
+            "Fit once at exactly 'Max order', without adding or removing poles.\n"
+            "For a file whose order in the Result panel stops rising with Max order\n"
+            "while the RMS error is still too large. Keep the order well below the\n"
+            "number of frequency points, since the RMS error is taken only there.\n"
+            "Untick to let the fit search for an order up to Max order.")
+
         # two lines: the bar is wide enough as it is, and the box reads the same
         self.passive = QtWidgets.QCheckBox("Enforce\npassivity")
         self.passive.setObjectName("wrapCheck")      # indicator at the top, see style.py
@@ -380,6 +391,7 @@ class TopBar(QtWidgets.QWidget):
         up = QtWidgets.QHBoxLayout(self.uni_page); up.setContentsMargins(0, 0, 0, 0)
         up.setSpacing(_GAP)
         self._add_row(up, self.uni_page, [self._labeled("Max order", self.order),
+                                          self._labeled("", self.fixed_order),
                                           self._labeled("", self.passive),
                                           self._labeled("Passivity ceiling", self.p_ceiling),
                                           self._labeled("", self.thermal_noise)])
@@ -561,6 +573,7 @@ class TopBar(QtWidgets.QWidget):
         self.peak_q.toggled.connect(lambda _=None: self.changed.emit())
         self.measured.toggled.connect(lambda _=None: self.changed.emit())
         self.order.valueChanged.connect(lambda _=None: self.changed.emit())
+        self.fixed_order.toggled.connect(lambda _=None: self.changed.emit())
         self.passive.toggled.connect(self._on_change)      # also greys the ceiling field
         self.p_ceiling.editingFinished.connect(self._on_ceiling)
         self.thermal_noise.toggled.connect(lambda _=None: self.changed.emit())
@@ -578,8 +591,8 @@ class TopBar(QtWidgets.QWidget):
         Also unticks 'Show output' and clears the run-status label so the bar
         matches a freshly-opened window. The caller recomputes once."""
         widgets = (self.mode, self.structure, self.stages, self.iso_r, *self._wideband_widgets(),
-                   self.order, self.passive, self.thermal_noise, self.dc_pin, self.sim_output,
-                   self.simulator)
+                   self.order, self.fixed_order, self.passive, self.thermal_noise, self.dc_pin,
+                   self.sim_output, self.simulator)
         for w in widgets:
             w.blockSignals(True)
         self.mode.setCurrentIndex(0)                       # universal
@@ -595,6 +608,7 @@ class TopBar(QtWidgets.QWidget):
         self.peak_q.setChecked(False)
         self.measured.setChecked(False)
         self.order.setValue(6)
+        self.fixed_order.setChecked(False)
         self.passive.setChecked(True)
         self.thermal_noise.setChecked(False)
         self.dc_pin.setChecked(True)
@@ -655,7 +669,7 @@ class TopBar(QtWidgets.QWidget):
         recomputes once afterwards.
         """
         widgets = (self.mode, self.structure, self.stages, self.iso_r, *self._wideband_widgets(),
-                   self.order, self.passive, self.thermal_noise, self.dc_pin)
+                   self.order, self.fixed_order, self.passive, self.thermal_noise, self.dc_pin)
         for w in widgets:
             w.blockSignals(True)
         mi = self.mode.findData(state.mode)
@@ -679,6 +693,7 @@ class TopBar(QtWidgets.QWidget):
         self.peak_q.setChecked(_state_number(state, "peak_q_weight", float) > 0)
         self.measured.setChecked(_state_number(state, "shunt_accuracy", float) > 0)
         self.order.setValue(int(state.max_order))
+        self.fixed_order.setChecked(bool(getattr(state, "fixed_order", False)))
         self.passive.setChecked(bool(state.enforce_passivity))
         self.thermal_noise.setChecked(bool(getattr(state, "thermal_noise", False)))
         self.dc_pin.setChecked(bool(getattr(state, "dc_pin", True)))
@@ -923,6 +938,7 @@ class TopBar(QtWidgets.QWidget):
             "shunt_accuracy": DEFAULT_SHUNT_ACCURACY if self.measured.isChecked() else 0.0,
             "center_tap": int(self.center_tap.currentData()),
             "max_order": int(self.order.value()),
+            "fixed_order": bool(self.fixed_order.isChecked()),
             "enforce_passivity": bool(self.passive.isChecked()),
             "passivity_ceiling": float(self._p_ceiling),
             "thermal_noise": bool(self.thermal_noise.isChecked()),

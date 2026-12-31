@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """test_gui_top_bar_layout.py - the tick boxes in the control strip, headless.
 
-'Enforce passivity', 'Thermal noise' and 'Show output' are built the same way (a caption
-slot, then a two-line box) for two reasons: wrapped text keeps the bar narrow, and the
+'Fixed order', 'Enforce passivity', 'Thermal noise' and 'Show output' are built the same way
+(a caption slot, then a two-line box) for two reasons: wrapped text keeps the bar narrow, and the
 identical shape is what puts the indicators on the same line.  Each is easy to break by
 editing it alone, and none shows up in any functional test, so they are pinned here.
 Run with: pytest -q
@@ -51,6 +51,7 @@ def _indicator_y(cb, ref):
 def test_the_tick_boxes_share_a_line(bar):
     row = bar.layout().itemAt(1).widget()
     passive = _indicator_y(bar.passive, row)
+    assert _indicator_y(bar.fixed_order, row) == passive
     assert _indicator_y(bar.thermal_noise, row) == passive
     assert _indicator_y(bar.sim_output, row) == passive
 
@@ -58,10 +59,10 @@ def test_the_tick_boxes_share_a_line(bar):
 def test_the_tick_boxes_sit_on_the_button_line(bar):
     """Their top edge is the buttons' top edge.  A wrapped label centres the indicator
     against both lines by default, which drops it 8 px below everything else in the row,
-    so the two boxes carry #wrapCheck and style.py pins the indicator to the top."""
+    so these boxes carry #wrapCheck and style.py pins the indicator to the top."""
     row = bar.layout().itemAt(1).widget()
     button_y = bar.run_sim.mapTo(row, QtCore.QPoint(0, 0)).y()
-    for cb in (bar.passive, bar.thermal_noise, bar.sim_output):
+    for cb in (bar.fixed_order, bar.passive, bar.thermal_noise, bar.sim_output):
         assert _indicator_y(cb, row)[0] == button_y
         assert cb.objectName() == "wrapCheck"
 
@@ -110,7 +111,7 @@ def _gap(t, a, b):
 def _gaps(t):
     """The gaps the tests compare."""
     return {"button": _gap(t, t.export, t.load_sch), "mode": _gap(t, t.mode, t.structure),
-            "page": _gap(t, t.order, t.passive), "load": _gap(t, t.load, t.mode),
+            "page": _gap(t, t.order, t.fixed_order), "load": _gap(t, t.load, t.mode),
             "divider": (_gap(t, t.band_box, t.sep), _gap(t, t.sep, t.export))}
 
 
@@ -254,7 +255,7 @@ def test_the_tick_box_labels_stay_wrapped(bar):
     """Unwrapping any one costs about 45 px of bar width, which is the whole point
     of the shape.  Compare against the same text on one line rather than a pixel
     constant, so the check holds at any font size or DPI."""
-    for cb in (bar.passive, bar.thermal_noise, bar.sim_output):
+    for cb in (bar.fixed_order, bar.passive, bar.thermal_noise, bar.sim_output):
         assert "\n" in cb.text()
         one_line = QtWidgets.QCheckBox(cb.text().replace("\n", " "))
         assert cb.sizeHint().width() < one_line.sizeHint().width()
