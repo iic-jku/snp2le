@@ -47,6 +47,9 @@ class ConverterState:
     shunt_accuracy: float = 0.0           # substrate error floor K x |series branch|, 0 = off
     center_tap: int = 0                   # center tap port of a 3-port, 0: detected
     max_order: int = 6
+    # Universal mode: fit at exactly max_order instead of letting scikit-rf's auto_fit pick an
+    # order up to it, see universal._fixed_fit.
+    fixed_order: bool = False
     enforce_passivity: bool = True
     # Largest singular value the enforced model may keep.  1.0 is strict passivity, a
     # higher ceiling trades a bounded violation for accuracy.  It is what the enforcement

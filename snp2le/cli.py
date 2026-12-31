@@ -528,6 +528,8 @@ def cmd_convert(args):
         # it still decides whether the note on a constant term above the ceiling names the refit
         print("[WARN] --convex-max-states only changes the advice with --no-passive, which "
               "exports the raw fit untouched", file=sys.stderr)
+    if args.fixed_order and args.mode == "structure":
+        print("[WARN] --fixed-order is ignored in structure mode", file=sys.stderr)
     given = _wideband_options_given(args)
     struct = get_structure(key) if args.mode == "structure" else None
     named_wideband = getattr(STRUCTURES.get(key), "wideband", False)
@@ -605,7 +607,7 @@ def cmd_convert(args):
             continue
         state = ConverterState(
             mode=args.mode, structure_key=key,
-            max_order=args.order, enforce_passivity=args.passive,
+            max_order=args.order, fixed_order=args.fixed_order, enforce_passivity=args.passive,
             passivity_ceiling=p_ceiling, thermal_noise=args.thermal_noise,
             convex_max_states=(ConverterState.convex_max_states if args.convex_max_states is None
                                else args.convex_max_states),
@@ -775,6 +777,10 @@ def build_parser():
     # universal-mode options
     c.add_argument("--order", type=_order, default=6,
                    help="max model order, 2 or more (universal, default 6)")
+    c.add_argument("--fixed-order", dest="fixed_order", action="store_true", default=False,
+                   help="fit at exactly --order instead of searching for an order up to it. For "
+                        "a file whose model order stops rising with --order. Universal mode, "
+                        "default off")
     c.add_argument("--passive", action="store_true", default=True,
                    help="enforce passivity (universal, default on)")
     c.add_argument("--no-passive", dest="passive", action="store_false")

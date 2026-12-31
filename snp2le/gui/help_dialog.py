@@ -67,6 +67,7 @@ resonances but enlarges the netlist. The <i>order</i> line in the Result panel r
 order the fit settled on and, in brackets, its pole count, where a complex-conjugate pair
 counts once.
 The fit starts at order 9, or at Max order when that is lower. When that start misses scikit-rf's error target (10<sup>-2</sup> on a weighted peak error), poles are added in complex-conjugate pairs, two orders at a time, until the next pair would pass Max order or the error stops improving, and spurious poles are removed at the end. So the order can stay below Max order, and an even Max order is usually missed by one.
+When the order stops rising with Max order and the error is still too large, a fit at exactly that order skips the search. The window has no control for it, the command line sets it with <tt>--fixed-order</tt>, a saved design with <tt>fixed_order</tt>, and the message line names it.
 On some EM data scikit-rf's growth loop does not settle. snp2le then stops it after 250 pole relocations and refits at the pole counts it had reached, or keeps the result of a scikit-rf whose loop has a pass limit of its own, and the message line says which.</li>
 <li><b>Enforce passivity</b> / <b>Passivity ceiling</b> (universal mode): a model is
 <i>passive</i> when the largest singular value of its S-matrix, &sigma;<sub>max</sub>,

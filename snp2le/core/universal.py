@@ -139,7 +139,8 @@ def effective_ceiling(enforce_passivity: bool,
 def fit_universal(net, max_order: int = 12, enforce_passivity: bool = True,
                   passivity_ceiling: float = PASSIVITY_CEILING_DEFAULT,
                   progress=None, dc_net=None, prefer_strict: bool = False,
-                  convex_max_states: int = CONVEX_MAX_STATES_DEFAULT) -> FitResult:
+                  convex_max_states: int = CONVEX_MAX_STATES_DEFAULT,
+                  fixed_order: bool = False) -> FitResult:
     """Vector-fit `net` and synthesise a lumped-element SPICE subcircuit.
 
     `passivity_ceiling` is the sigma_max the enforcement brings the model down to.  It
@@ -150,7 +151,7 @@ def fit_universal(net, max_order: int = 12, enforce_passivity: bool = True,
     one.  Passivity enforcement tries a refit of it when residue perturbation cannot reach
     the ceiling, see `_enforce_passivity_path`.  `prefer_strict` is set when thermal noise
     is asked for, see there too.  `convex_max_states` bounds the convex refit enforcement
-    tries first, 0 turns it off.
+    tries first, 0 turns it off.  `fixed_order` fits at exactly `max_order`, see `_fixed_fit`.
 
     `progress` is an optional `cb(fraction, message)` covering this call alone, from 0
     (nothing fitted) to 1 (subcircuit parsed and scored)."""
@@ -165,13 +166,14 @@ def fit_universal(net, max_order: int = 12, enforce_passivity: bool = True,
     # "Notes / limitations".
     with _QUIET.held():
         notes = []
-        vf = _auto_fit(net, max_order, _span(report, 0.0, end_fit), notes)
+        fit = _fixed_fit if fixed_order else _auto_fit
+        vf = fit(net, max_order, _span(report, 0.0, end_fit), notes)
         res.messages.extend(notes)
         if enforce_passivity:
             vf, msgs, attempted, res.passivity_path = _enforce_passivity_path(
                 vf, net, ceiling, _span(report, end_fit, _END_PASSIVITY), dc_net=dc_net,
                 max_order=max_order, prefer_strict=prefer_strict,
-                convex_max_states=convex_max_states)
+                convex_max_states=convex_max_states, fixed_order=fixed_order)
             res.messages.extend(msgs)
         report(_END_PASSIVITY, "measuring the passivity margin")
         res.sigma_max, res.sigma_max_freq = max_singular_value(vf)
@@ -526,6 +528,34 @@ def _auto_fit(net, max_order: int, report=null_progress, notes=None):
     return vf
 
 
+def _fixed_fit(net, order: int, report=null_progress, notes=None):
+    """Fit at exactly model order `order` with vector_fit, which neither adds nor skims poles.
+
+    auto_fit stops at its first fit, order 9, when that meets _AUTO_FIT_TARGET, and may then skim
+    poles off, so a higher cap changes nothing: wpd_ihp-sg13g2.s3p ends at order 7 at every cap
+    from 9 on.  The start has the 3 real poles of auto_fit's (2 at an even order), and below
+    order 9 the counts _auto_fit starts from.  Relocation may trade a pair for two real poles or
+    back, which keeps the order."""
+    order = max(2, int(order))
+    n_real = order % 2 + (2 if order >= _AUTO_FIT_INIT_ORDER else 0)
+    vf = VectorFitting(net)
+    report(0.0, "vector fitting")
+    try:
+        with _fit_watch(vf, report):
+            vf.vector_fit(n_poles_real=n_real, n_poles_cmplx=(order - n_real) // 2)
+    except np.linalg.LinAlgError as exc:       # far more poles than the samples determine
+        raise ValueError(f"no fit at the fixed model order {order} to {len(net.f)} frequency "
+                         f"points ({exc}), try a lower order") from exc
+    # vector_fit converges on two small changes in a row, and says only through a warning, which
+    # is muted, that it ran out of iterations first
+    if (notes is not None and len(vf.d_res_history) >= vf.max_iterations
+            and max(vf.delta_max_history[-2:]) >= vf.max_tol):
+        notes.append(f"the pole relocation did not converge in {vf.max_iterations} iterations at "
+                     f"the fixed model order {order}, so check the fit or try another order")
+    report(1.0, "vector fitting done")
+    return vf
+
+
 def _enforce_at(vf, ceiling: float, n_samples: int):
     """Perturb `vf` in place until sigma_max <= `ceiling`.
 
@@ -556,7 +586,8 @@ def _enforce_passivity(vf, net, ceiling: float = PASSIVITY_CEILING_DEFAULT,
 
 def _enforce_passivity_path(vf, net, ceiling: float = PASSIVITY_CEILING_DEFAULT,
                             report=null_progress, dc_net=None, max_order=None,
-                            prefer_strict=False, convex_max_states=CONVEX_MAX_STATES_DEFAULT):
+                            prefer_strict=False, convex_max_states=CONVEX_MAX_STATES_DEFAULT,
+                            fixed_order=False):
     """Bring the model's sigma_max down to `ceiling`, escalating effort only as needed,
     never shipping a worse model than the original fit.
 
@@ -580,7 +611,8 @@ def _enforce_passivity_path(vf, net, ceiling: float = PASSIVITY_CEILING_DEFAULT,
        bound D in general, it is one more candidate.  The closer of the two to the data
        wins, except that with `prefer_strict` (thermal noise asked for) a strictly passive
        candidate beats one that only meets a raised ceiling, since only it can carry the
-       noise generator.  `max_order` defaults to the fit's own model order.
+       noise generator.  `max_order` defaults to the fit's own model order, and with
+       `fixed_order` the refit has exactly that order.
     A candidate is kept only if it clears the ceiling *and* still resembles the data
     (`rms < _USABLE_RMS`).  Otherwise the accurate near-passive fit is returned.  That
     guard matters more at a raised ceiling, not less: a model whose violation band runs
@@ -672,8 +704,9 @@ def _enforce_passivity_path(vf, net, ceiling: float = PASSIVITY_CEILING_DEFAULT,
                             + 2 * np.count_nonzero(poles.imag != 0))
         notes = []
         try:
-            cand = _auto_fit(dc_net, max_order, _span(report, (n + 0.5) / (n + 1),
-                                                      (n + 0.8) / (n + 1)), notes)
+            refit = _fixed_fit if fixed_order else _auto_fit
+            cand = refit(dc_net, max_order, _span(report, (n + 0.5) / (n + 1),
+                                                  (n + 0.8) / (n + 1)), notes)
             cand, _, _, how = _enforce_passivity_path(
                 cand, dc_net, ceiling, _span(report, (n + 0.8) / (n + 1), (n + 0.95) / (n + 1)),
                 prefer_strict=prefer_strict, convex_max_states=convex_max_states)
