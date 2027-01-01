@@ -29,6 +29,9 @@
     # one fit, written for Ngspice (.spice), VACASK (.inc) and Xyce (.cir)
     snp2le -b convert bpf.s2p --mode universal --order 13 --format all
 
+    # the result as JSON for another program: circuit, values and fit figures, no dialect
+    snp2le -b convert bpf.s2p --mode universal --order 13 --format json -o bpf_result.json
+
     # a file with a 0 Hz sample is pinned to it by default, so a coil keeps its DC resistance.
     # Here the DC modes without a path to ground also get 1 uS, for harmonic balance
     snp2le -b convert coil.s2p --mode universal --order 13 --dc-island-leak 1e-6
@@ -44,22 +47,24 @@
         --simulate testbenches/xschem/two_port_tb_acsp_xyce.sch
 
 Globs are expanded.  With --format both, two files are written per input (Ngspice and
-VACASK), with --format all three (plus Xyce).  The exit code is
+VACASK), with --format all three (plus Xyce).  --format json writes one file that holds the
+result for another program (result_json.py) and no netlist.  The exit code is
 non-zero if any conversion or a requested simulation fails.  A failed conversion writes
 nothing and removes the files an earlier run left at its output paths.
 """
 from __future__ import annotations
 import argparse
 import glob
+import json
 import os
 import re
 import shutil
 import sys
 import time
 
-from snp2le.core import io, engine, units, netlist, universal, xschem
+from snp2le.core import io, engine, units, netlist, result_json, universal, xschem
 from snp2le.core.progress import format_duration
-from snp2le.core.state import ConverterState
+from snp2le.core.state import RESULT_FORMAT, ConverterState
 from snp2le.core.structures import (STRUCTURES, get_structure, inductor_fit,
                                     structure_items)
 
@@ -261,22 +266,38 @@ def _passivity_ceiling(text):
 
 
 def _out_path(src, explicit, dialect, n_inputs, n_formats):
-    ext = netlist.EXTENSION[dialect]
+    # a result is not named <source>.json, a likely name for a design saved from the GUI
+    ext = "json" if dialect == "json" else netlist.EXTENSION[dialect]
     if explicit and n_inputs == 1:
         if n_formats == 1:
             return explicit
         return f"{os.path.splitext(explicit)[0]}.{ext}"      # both/all: keep -o dir + stem
     base = os.path.splitext(os.path.basename(src))[0]         # many inputs: after each source
-    return f"{base}.{ext}"
+    return f"{base}{'_result' if dialect == 'json' else ''}.{ext}"
+
+
+def _is_other_json(path):
+    """True for a JSON file that is no conversion result, for example a saved design."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):                     # a netlist, or a result cut short
+        return False
+    return not (isinstance(data, dict) and data.get("format") == RESULT_FORMAT)
 
 
 def _remove_stale(outs, written):
     """Delete what an earlier run left at the paths a failed conversion would have written.
     A file there would pass for this run's result, for example an old noiseless netlist after
     a refused --thermal-noise, which a Makefile then takes as up to date.  Files this run
-    wrote stay (two inputs can share an output name)."""
+    wrote stay (two inputs can share an output name), and so does a saved design that -o
+    names by mistake."""
     for out in outs:
         if os.path.abspath(out) in written or not os.path.isfile(out):
+            continue
+        if _is_other_json(out):
+            print(f"[WARN] {out} is no conversion result and was left as it is",
+                  file=sys.stderr)
             continue
         try:
             os.remove(out)
@@ -620,7 +641,7 @@ def cmd_convert(args):
             basic_model=args.basic, coil_segments=args.segments or 0,
             substrate=args.substrate, peak_q_weight=args.peak_q_weight or 0.0,
             shunt_accuracy=args.shunt_accuracy or 0.0, center_tap=args.ct_port or 0,
-            f_min=args.fmin, f_max=args.fmax)
+            f_min=args.fmin, f_max=args.fmax, source_path=src)
         bar = _progress_for(args, os.path.basename(src))
         t_start = time.monotonic()
         crash = None
@@ -650,9 +671,19 @@ def cmd_convert(args):
             _remove_stale(outs, written)
             rc = 1
             continue
+        if "json" in formats:
+            try:
+                result_text = result_json.render(state, res)
+            except ValueError as exc:                     # a value that is no finite number
+                print(f"[FAIL] {src}: {exc}", file=sys.stderr)
+                _remove_stale(outs, written)
+                rc = 1
+                continue
         last_res = res
         for dialect, out in zip(formats, outs):
-            if res.ir is not None:
+            if dialect == "json":
+                text = result_text
+            elif res.ir is not None:
                 # name the .SUBCKT after the output file (bpf_le.spice -> bpf_le), so a
                 # testbench that instantiates that name resolves the .include.  The GUI export
                 # does the same.  The default 's_equivalent' would not match the testbench.
@@ -863,10 +894,12 @@ def build_parser():
     c.add_argument("--ct-port", type=int, choices=(1, 2, 3), default=None,
                    help="center tap port of inductor-ct (default: detected from the data)")
     # output
-    c.add_argument("--format", choices=["ngspice", "vacask", "xyce", "both", "all"],
+    c.add_argument("--format", choices=["ngspice", "vacask", "xyce", "both", "all", "json"],
                    default="ngspice",
                    help="output dialect(s), default ngspice. VACASK writes .inc, Xyce .cir, "
-                        "both is Ngspice and VACASK, all is the three")
+                        "both is Ngspice and VACASK, all is the three. json writes the circuit, "
+                        "the values and the fit figures for another program instead of a "
+                        "netlist, to <source>_result.json")
     c.add_argument("-o", "--output", default=None, help="output path (single input)")
     c.add_argument("--values", action="store_true", help="print the extracted element values")
     c.add_argument("--tolerances", action="store_true",

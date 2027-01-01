@@ -86,6 +86,7 @@ A fit of a large N-port runs for seconds to minutes, so it runs on a worker thre
 │  │  ├─ passive_refit.py     convex passive refit of a vector fit
 │  │  ├─ process_state.py     process-wide settings shared by parallel conversions
 │  │  ├─ progress.py          progress reporting for long conversions
+│  │  ├─ result_json.py       the result as JSON or a dict, for other programs
 │  │  ├─ state.py             ConverterState and Results dataclasses
 │  │  ├─ units.py             engineering-notation parse and format
 │  │  ├─ universal.py         vector-fit passive macromodel
@@ -135,6 +136,7 @@ A fit of a large N-port runs for seconds to minutes, so it runs on a worker thre
 │  ├─ test_progress.py        progress reporting and the fit watcher
 │  ├─ test_qt_essentials.py   guards the Essentials-only dependency
 │  ├─ test_reproducibility.py same input, same model, across processes
+│  ├─ test_result_json.py     the JSON result, its keys and element names (no Qt)
 │  ├─ test_xschem.py          testbench result folders, sweep files, run commands (no Qt)
 │  └─ test_xyce.py            the Xyce dialect, and in Xyce where it runs
 ├─ 📁 LICENSES/               license texts the REUSE check resolves against
@@ -471,7 +473,7 @@ From a source checkout without installing, use `python -m snp2le -b ...` in plac
 | `--peak-q-weight [A]` | structure | wideband inductors: weight L and Q up to 1+A times near the Q peak (A = 2 without a value) |
 | `--shunt-accuracy [K]` | structure | wideband inductors: measure substrate errors against at least K x the series branch, for measured or FDTD data (K = 0.01 without a value) |
 | `--ct-port {1,2,3}` | structure | `inductor-ct`: center tap port (default: detected from the data) |
-| `--format ngspice\|vacask\|xyce\|both\|all` | both | output dialect(s), default `ngspice`. VACASK writes `.inc`, Xyce `.cir`. `both` is Ngspice and VACASK, `all` the three from one fit |
+| `--format ngspice\|vacask\|xyce\|both\|all\|json` | both | output dialect(s), default `ngspice`. VACASK writes `.inc`, Xyce `.cir`. `both` is Ngspice and VACASK, `all` the three from one fit. `json` writes the circuit, the values and the fit figures for another program instead of a netlist, see [Use from another program](https://github.com/iic-jku/snp2le#use-from-another-program) |
 | `-o, --output PATH` | both | output path (single input), names the `.SUBCKT`. A file stem that is not a valid name in every dialect is changed for the `.SUBCKT` (`my-model` to `my_model`), with a warning |
 | `--values` | both | print the element values (extracted, or the synthesised network's) |
 | `--tolerances` | structure | print per-element tolerances at `f_ext` (the inductor, MIM capacitor, line and balun models) |
@@ -537,6 +539,63 @@ snp2le -b convert snp2le/examples/bpf_ihp-sg13g2.s2p \
 
 > [!NOTE]
 > `--simulate` needs Xschem and `--plot` needs a display. If Xschem is not on `PATH`, `--simulate` prints a clear message and the run exits non-zero.
+
+
+### Use from another program
+
+`--format json` writes the result as data instead of a netlist, so another program can build the circuit without parsing a dialect. Without `-o` it writes `<name>_result.json` to the current directory, where `<name>` is the source file's name without its extension. For the 500 pH coil as `inductor-pi` at 5 GHz, shortened:
+
+```
+{
+  "format": "snp2le-result", "schema": 1, "version": "x.y.z",
+  "source": "ind_500pH_ihp-sg13cmos5l.s2p", "mode": "structure", "structure": "inductor-pi",
+  "circuit": {
+    "ports": ["p1", "p2"], "ground": "0", "physical": true,
+    "elements": [
+      {"kind": "L", "name": "Ls", "nodes": ["p1", "n_s"], "ctrl": [], "value": 5.375843013051986e-10, "label": "L_s", "noisy": false},
+      {"kind": "R", "name": "Rs", "nodes": ["n_s", "p2"], "ctrl": [], "value": 2.4264110889120407, "label": "R_s", "noisy": true}, ...],
+    "couplings": []
+  },
+  "values": [{"label": "Q", "value": 6.888070572490825, "unit": "", "tolerance_percent": 0.0}, ...],
+  "fit": {"f_min": 10000000.0, "f_max": 50000000000.0, "f_extract": 5000000000.0, "rms_error": 0.14842855928786422,
+          "order": null, "poles": null, "passive": true, "sigma_max": null, "passivity_ceiling": null,
+          "dc_solvable": null, "dc_pinned": null, "noise": "thermal"},
+  "notes": []
+}
+```
+
+- **`circuit`** is the whole subcircuit, in SI units. `ports` are in the file's port order, and node `0` is the ground. `physical` is true for a structure model and false for a universal one, whose elements only reproduce the response. `kind` is the SPICE letter, and the signs are SPICE's:
+  - `R`, `C` and `L` are passives between their two `nodes`.
+  - `V` is a 0 V source that senses a current, counted from its first node through the source to its second.
+  - `G` (VCCS) drives the current `value` x (V(`ctrl[0]`) - V(`ctrl[1]`)) from its first node through itself to its second.
+  - `F` (CCCS) drives `value` x the current of the `V` element named in `ctrl[0]`, in the same direction as `G`.
+  - `E` (VCVS) sets V(`nodes[0]`) - V(`nodes[1]`) to `value` x (V(`ctrl[0]`) - V(`ctrl[1]`)).
+  - A coupling is two coils and their k, with the dot at the first node of each. k can be negative, as it is for the bundled balun. VACASK takes only 0 to 1, so swap the nodes of one of the two coils there and drop the sign.
+- **`noisy`** is true for a resistor with thermal noise. The others must be simulated without it (`noisy=0` in the netlists), or the circuit's noise is wrong.
+- **`values`** is the table of `--values` and `--tolerances`. `tolerance_percent` is null for a value without one, and `value` is null where it is not finite, such as the Q of a lossless winding.
+- **`fit`** holds the band in Hz, the errors and the checks, with null for a figure the mode does not have or that could not be computed. `passive` is judged against `passivity_ceiling`, so with a ceiling above 1 it can be true with a `sigma_max` above 1. `noise` is `thermal` (always for a structure model) or `noiseless`, or `not added` when thermal noise was asked for and the model cannot carry it, a case in which the CLI writes no file. `dc_pinned` is null when the file has no 0 Hz sample or the pin is off.
+- **`notes`** are the lines the CLI prints as `note:`.
+
+A Python program can call the converter itself, which saves the start-up time of a process per file and reports progress:
+
+```python
+from snp2le.core import engine, io, result_json
+from snp2le.core.state import ConverterState
+
+state = ConverterState(max_order=13, source_path="bpf.s2p")
+res = engine.convert(state, io.load_touchstone(state.source_path),
+                     progress=lambda fraction, message: print(f"{fraction:4.0%} {message}"))
+if res.ok:
+    data = result_json.result_dict(state, res)    # what --format json writes, as a dict
+else:
+    print(res.error)
+```
+
+These stay stable from release to release, and everything else in `snp2le.core` can change in any of them:
+
+- **The JSON keys.** A key can be added at any time, so ignore one you do not know. `schema` goes up when a key is removed, renamed or changes its meaning, and when `mode`, `kind` or `noise` gets a new value.
+- **The element names of the structure models**, except the wideband inductors, whose elements follow the fit. Only two options change which elements there are: `--stages` sets the number of sections of `tline-rlgc`, and `--no-iso-r` leaves out `Riso` of `wilkinson-inphase` and the arm resistors `R0` to `R3` of `branchline`, which then has a noiseless 1 µΩ `Rloop` in one arm.
+- **In Python**, what the example uses: `io.load_touchstone`, `engine.convert` with its `progress` callback, `result_json.result_dict`, `ConverterState` with its fields, which are the keys of a saved design, and of the result `ok`, `error`, `freq`, `data_s` and `model_s` (the band and the S-parameters of the file and the model).
 
 
 ## Available structures

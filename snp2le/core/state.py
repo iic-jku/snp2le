@@ -14,6 +14,8 @@ _TRUE, _FALSE = {"true", "yes", "on", "1"}, {"false", "no", "off", "0"}
 # would read as 1, so a value that is no number refuses the design, as a bad tick box does.
 _NUMBER_FIELDS = ("dc_pin_fc", "dc_island_leak")
 _COUNT_FIELDS = ("convex_max_states",)
+# Marks the file `--format json` writes (result_json.py), which is no design.
+RESULT_FORMAT = "snp2le-result"
 
 
 def _as_bool(name, value):
@@ -81,6 +83,8 @@ class ConverterState:
     @classmethod
     def from_json(cls, text: str) -> "ConverterState":
         data = json.loads(text)
+        if data.get("format") == RESULT_FORMAT:   # it would load with nearly every default
+            raise ValueError("this is a conversion result (--format json), not a saved design")
         known = {f.name: f for f in fields(cls)}
         values = {}
         for k, v in data.items():
