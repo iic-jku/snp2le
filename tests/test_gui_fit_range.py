@@ -246,9 +246,9 @@ def test_a_design_with_its_own_dc_pin_settings_names_them_until_reset(tmp_path, 
     assert "DC pinned" in reset and "Non-default" not in reset
 
 
-def test_a_design_with_a_fixed_order_keeps_it_until_reset(tmp_path, monkeypatch):
-    """The window has no control for it, so the message line names it, Max order sets the
-    order, and Reset goes back to the search."""
+def test_a_design_with_a_fixed_order_ticks_the_box_until_reset(tmp_path, monkeypatch):
+    """Loading it ticks Fixed order, Max order then sets the order, and Reset unticks the box
+    and goes back to the search."""
     wpd = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                        "snp2le", "examples", "wpd_ihp-sg13g2.s3p")
     design = tmp_path / "design.json"
@@ -270,6 +270,7 @@ def test_a_design_with_a_fixed_order_keeps_it_until_reset(tmp_path, monkeypatch)
         settle()
         w.on_load_design()
         loaded = settle()
+        ticked = w.top.fixed_order.isChecked()
         w.top.order.setValue(10)
         changed = settle()
         w.on_reset()
@@ -277,9 +278,9 @@ def test_a_design_with_a_fixed_order_keeps_it_until_reset(tmp_path, monkeypatch)
     finally:
         w.close()
         app.processEvents()
-    assert "fixed order: fitted at model order 8" in loaded
+    assert ticked and "fixed order: fitted at model order 8" in loaded
     assert "fixed order: fitted at model order 10" in changed
-    assert "fixed order" not in reset and not w.state.fixed_order
+    assert "fixed order" not in reset and not w.top.fixed_order.isChecked()
 
 
 def test_a_design_whose_pin_value_is_no_number_is_refused(win, tmp_path, monkeypatch):

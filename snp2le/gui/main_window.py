@@ -146,6 +146,7 @@ class MainWindow(QtWidgets.QMainWindow):
                      "center_tap"):
             setattr(self.state, name, v[name])
         self.state.max_order = v["max_order"]
+        self.state.fixed_order = v["fixed_order"]
         self.state.enforce_passivity = v["enforce_passivity"]
         self.state.passivity_ceiling = v["passivity_ceiling"]
         self.state.thermal_noise = v["thermal_noise"]
