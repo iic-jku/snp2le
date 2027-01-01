@@ -21,6 +21,7 @@ QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 
 from snp2le.core.state import ConverterState            # noqa: E402
 from snp2le.gui.main_window import MainWindow           # noqa: E402
+from snp2le.gui.top_bar import TopBar                   # noqa: E402
 
 _WPD = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                     "snp2le", "examples", "wpd_ihp-sg13g2.s3p")
@@ -57,10 +58,25 @@ def top(win):
     win._pull()
 
 
-def test_off_by_default_and_on_the_universal_page(top):
-    assert not top.fixed_order.isChecked()
-    assert top.values()["fixed_order"] is False
-    assert top.fixed_order.parent() is top.uni_page      # hidden with the universal page
+def test_off_by_default_and_on_the_universal_page(win):
+    fresh = TopBar()                                     # no Reset has touched this one
+    assert not fresh.fixed_order.isChecked()
+    assert fresh.values()["fixed_order"] is False
+    assert fresh.fixed_order.parent() is fresh.uni_page  # hidden with the universal page
+
+
+def test_loading_a_design_and_reset_stay_silent(win):
+    """A control that emits in the middle of set_values makes the window pull the controls
+    not yet set into the design being loaded, which loses its later fields."""
+    bar, emitted = TopBar(), []
+    bar.changed.connect(lambda: emitted.append(1))
+    bar.set_values(ConverterState(max_order=11, fixed_order=True, enforce_passivity=False,
+                                  thermal_noise=True, dc_pin=False))
+    assert bar.fixed_order.isChecked() and not emitted
+    bar.reset_controls()
+    assert not bar.fixed_order.isChecked() and not emitted
+    bar.fixed_order.setChecked(True)                     # the counter works
+    assert emitted
 
 
 def test_ticking_it_fits_at_exactly_max_order(win, top):

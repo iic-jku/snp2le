@@ -6,9 +6,9 @@ Dark title bar: title + version, then (right) the two-segment View switch
 (Design & Schematic | Plot) + Help.
 Light controls row: Load .sNp, Mode (Universal / Structure), Structure, Max
 order, Fixed order, Enforce passivity, Passivity ceiling, Thermal noise, Fit range (GHz).
-Structures that do not match the loaded port count are greyed out so an invalid choice can never be made, and
-the passivity ceiling is greyed out (pinned to its strict default) while passivity is not
-enforced.
+Structures that do not match the loaded port count are greyed out so an invalid choice can
+never be made, and the passivity ceiling is greyed out (pinned to its strict default) while
+passivity is not enforced.
 """
 from __future__ import annotations
 import math
@@ -314,7 +314,8 @@ class TopBar(QtWidgets.QWidget):
             "n_real + 2 x n_complex, the number of internal states per port in the\n"
             "netlist. The Result panel reports the order the fit settled on and,\n"
             "in brackets, its pole count, where a conjugate pair counts once.\n"
-            "Raise it for a closer fit and a longer netlist.")
+            "Raise it for a closer fit and a longer netlist.\n"
+            "With 'Fixed order' ticked it is the order of the fit, not a limit.")
 
         # next to Max order, whose meaning it changes from a limit to the order itself
         self.fixed_order = QtWidgets.QCheckBox("Fixed\norder")

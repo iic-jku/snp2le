@@ -19,6 +19,7 @@ import pytest
 
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 QtCore = pytest.importorskip("PySide6.QtCore")
+QtGui = pytest.importorskip("PySide6.QtGui")
 
 from snp2le.gui.style import build_stylesheet                  # noqa: E402
 from snp2le.gui.top_bar import (TopBar, _DIVIDER_PAD, _DIVIDER_SHARE,  # noqa: E402
@@ -214,6 +215,22 @@ def test_a_wide_window_shrinks_back():
     g = _gaps(t)
     t.close()
     assert g["button"] == g["mode"] == g["page"] == _GAP
+
+
+def test_the_bar_fits_a_maximized_window_on_a_1920_px_screen():
+    """With any run status: a wider bar makes Wayland abort the app, see _GAP.  The width
+    depends on the font, and the limit is for the one of the IIC-OSIC-TOOLS container."""
+    t = _laid_out(0)
+    font = QtGui.QFontInfo(QtWidgets.QApplication.instance().font())
+    widths = []
+    for text in ("", "running...", "failed!", "successful!"):
+        t.set_sim_status(text, True)
+        _pump(t)
+        widths.append(t.minimumSizeHint().width())
+    t.close()
+    if (font.family(), font.pixelSize()) != ("DejaVu Sans", 12):
+        pytest.skip(f"the limit is for DejaVu Sans at 12 px, not {font.family()!r}")
+    assert max(widths) <= 1914, widths
 
 
 def test_no_other_row_sets_the_window_floor(bar):
