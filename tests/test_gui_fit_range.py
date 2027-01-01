@@ -246,6 +246,42 @@ def test_a_design_with_its_own_dc_pin_settings_names_them_until_reset(tmp_path, 
     assert "DC pinned" in reset and "Non-default" not in reset
 
 
+def test_a_design_with_a_fixed_order_keeps_it_until_reset(tmp_path, monkeypatch):
+    """The window has no control for it, so the message line names it, Max order sets the
+    order, and Reset goes back to the search."""
+    wpd = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                       "snp2le", "examples", "wpd_ihp-sg13g2.s3p")
+    design = tmp_path / "design.json"
+    design.write_text(ConverterState(source_path=wpd, max_order=8, fixed_order=True).to_json())
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName",
+                        lambda *a, **k: (str(design), ""))
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    w = MainWindow(wpd)
+
+    def settle():                       # also through the debounce a control change starts
+        deadline = time.time() + _TIMEOUT
+        while _settle(w)._timer.isActive():
+            assert time.time() < deadline, "the debounce never fired"
+            app.processEvents()
+            time.sleep(0.01)
+        return w.design.msg_lbl.text()
+
+    try:
+        settle()
+        w.on_load_design()
+        loaded = settle()
+        w.top.order.setValue(10)
+        changed = settle()
+        w.on_reset()
+        reset = settle()
+    finally:
+        w.close()
+        app.processEvents()
+    assert "fixed order: fitted at model order 8" in loaded
+    assert "fixed order: fitted at model order 10" in changed
+    assert "fixed order" not in reset and not w.state.fixed_order
+
+
 def test_a_design_whose_pin_value_is_no_number_is_refused(win, tmp_path, monkeypatch):
     """true would read as a 1 Hz corner, so the Load failed dialog names the field and the
     window keeps the state it had."""

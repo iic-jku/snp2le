@@ -197,7 +197,7 @@ Naming a `.sNp` file on the command line opens the GUI on it instead of the exam
 ### Typical workflow
 
 1. **Load** a Touchstone `.sNp` file from the top bar, or name it on the command line (`snp2le design.s4p`, see above). The header shows the port count and frequency range. A file whose ports do not share one real reference impedance (one per port, complex, or varying with frequency) is renormalised to 50 ohm before the conversion. The model describes the same device, the plots and the RMS error refer to 50 ohm, and the message line of the Conversion panel (the CLI's `note:` line) says so. A Touchstone 1.1 option line with one reference resistance per port (`# GHz S RI R 50 75`) needs scikit-rf 2.2 or later and is refused on older versions, which read only its first value.
-2. **Choose a mode.** Universal (set *Max order*, *Enforce passivity* and the *Passivity ceiling* it works towards, and tick *Thermal noise* for a model that carries the passive's noise) or Structure-specific (pick a structure and set the *extraction frequency*). Some structures expose an extra option such as *Stages*, *Isolation R* or *Resistive loss*. The wideband inductors have no extraction frequency and show their own options instead: *Basic model*, *Segments* (*Center tap* for the center-tapped one), *Peak-Q weight* and *Measured data*. *Max order* bounds the model order, `n_real + 2 x n_complex`, which is the number of internal states per port in the netlist (an N-port has N times that). The fit starts at order 9, or at *Max order* when that is lower. When that start misses scikit-rf's error target (1e-2 on a weighted peak error), poles are added in complex-conjugate pairs, two orders at a time, until the next pair would pass *Max order* or the error stops improving, and spurious poles are removed at the end. The order can therefore stay below *Max order*: at 13 the bundled `bpf_ihp-sg13g2.s2p` reaches 13, at 12 it reaches 11, and `blc_ihp-sg13g2.s4p` stays at 9. On some EM data scikit-rf's growth loop does not settle. snp2le then stops it after 250 pole relocations and refits at the pole counts it had reached, or keeps the result of a scikit-rf whose loop has a pass limit of its own (scikit-rf PR 1465), and the message line says which. The *Result* panel's *order* line reports the order the fit settled on and, in brackets, its pole count, where a complex-conjugate pair counts once, so the two numbers differ by design.
+2. **Choose a mode.** Universal (set *Max order*, *Enforce passivity* and the *Passivity ceiling* it works towards, and tick *Thermal noise* for a model that carries the passive's noise) or Structure-specific (pick a structure and set the *extraction frequency*). Some structures expose an extra option such as *Stages*, *Isolation R* or *Resistive loss*. The wideband inductors have no extraction frequency and show their own options instead: *Basic model*, *Segments* (*Center tap* for the center-tapped one), *Peak-Q weight* and *Measured data*. *Max order* bounds the model order, `n_real + 2 x n_complex`, which is the number of internal states per port in the netlist (an N-port has N times that). The fit starts at order 9, or at *Max order* when that is lower. When that start misses scikit-rf's error target (1e-2 on a weighted peak error), poles are added in complex-conjugate pairs, two orders at a time, until the next pair would pass *Max order* or the error stops improving, and spurious poles are removed at the end. The order can therefore stay below *Max order*: at 13 the bundled `bpf_ihp-sg13g2.s2p` reaches 13, at 12 it reaches 11, and `blc_ihp-sg13g2.s4p` stays at 9. When the order stops rising with *Max order* and the error is still too large, fit at exactly that order with `--fixed-order` on the CLI or `fixed_order` in a saved design (see [Fitting at a fixed order](https://github.com/iic-jku/snp2le#fitting-at-a-fixed-order)). On some EM data scikit-rf's growth loop does not settle. snp2le then stops it after 250 pole relocations and refits at the pole counts it had reached, or keeps the result of a scikit-rf whose loop has a pass limit of its own (scikit-rf PR 1465), and the message line says which. The *Result* panel's *order* line reports the order the fit settled on and, in brackets, its pole count, where a complex-conjugate pair counts once, so the two numbers differ by design.
 3. **Restrict the fit range** (optional, both modes). The *Fit range (GHz)* fields start at the loaded file's own span, so they always name the band being fitted. Enter two plain numbers in GHz (e.g. `110` and `170`) to fit only a sub-band. The *Result* panel shows the band actually fitted, and the RMS error, the tolerances, the plots and a testbench run's sweep all follow it. An edge outside the data is clamped to the data and reported, an empty or inverted band is refused. The **DC pin** tick box on the caption line (universal mode, ticked by default) makes the model meet a file's 0 Hz sample, see [The 0 Hz point](https://github.com/iic-jku/snp2le#the-0-hz-point).
 4. **Inspect** the result, element values, per-element **tolerances** at the extraction frequency, the drawn schematic, and the generated netlist in the **Design & Schematic** view.
 5. **Compare** the loaded data (grey) against the extracted model (blue) in the **Plot** view (up to four traces, magnitude and phase). The **View** switch at the right of the title bar carries both views side by side and fills the one you are on, so a click moves between them.
@@ -205,6 +205,19 @@ Naming a `.sNp` file on the command line opens the GUI on it instead of the exam
 
 > [!TIP]
 > The **Help** button in the top bar opens a full in-app guide to every control.
+
+### Fitting at a fixed order
+
+*Max order* is a limit, and the search below it can stop early. A file whose first fit, at order 9, already meets scikit-rf's error target is not grown, and the removal of spurious poles may then lower its order, so a higher *Max order* changes nothing. `--fixed-order` fits once at exactly `--order`, without adding or removing poles. With the default settings:
+
+| File | Search, any `--order` from 9 on | `--fixed-order` |
+| --- | --- | --- |
+| `wpd_ihp-sg13g2.s3p` | order 7, RMS error 6.0e-5 | order 11: 4.4e-6 |
+| `blc_ihp-sg13g2.s4p` | order 9, RMS error 3.4e-6 | order 11: 2.0e-8, order 13: 1.8e-6 |
+
+A higher order is not always better, as the second row shows: its fit at order 13 is not passive by itself, and enforcement costs accuracy. So try a few orders and compare the RMS error. The RMS error is taken at the data points only, and an order close to twice their number fits them exactly and is wrong between them. So keep the order well below the number of points. An order that the points cannot determine, above twice their number less one, is refused. If the pole relocation runs out of iterations, the message line says so. When enforcement falls back to a lower order, the *order* line shows that one and the message line names both.
+
+The window has no control for it. A saved design with `fixed_order` set to `true` fits at exactly its *Max order*, and the message line names it.
 
 ### Passivity and the passivity ceiling
 
@@ -443,6 +456,7 @@ From a source checkout without installing, use `python -m snp2le -b ...` in plac
 | `--mode universal\|structure` | both | conversion philosophy (default `universal`) |
 | `--structure KEY` | structure | structure key (see `list-structures`, default `inductor-pi`) |
 | `--order N` | universal | maximum model order, counted as `n_real + 2 x n_complex`, 2 or more (default 6) |
+| `--fixed-order` | universal | fit at exactly `--order` instead of searching for an order up to it (default off). See [Fitting at a fixed order](https://github.com/iic-jku/snp2le#fitting-at-a-fixed-order) |
 | `--passive` / `--no-passive` | universal | enforce passivity (default on) |
 | `--passivity-ceiling SIGMA` | universal | sigma_max the enforcement works towards, `1.0` to `1.2`, needs `--passive` (default `1.0`) |
 | `--convex-max-states N` | universal | largest model, in states (ports x model order), for which enforcement first tries the convex refit, 0 skips it, needs `--passive` (default 100). See [How enforcement works](https://github.com/iic-jku/snp2le#how-enforcement-works) |
@@ -497,6 +511,9 @@ snp2le -b convert meas.s2p --mode structure --structure inductor-wideband \
 
 # fit only the 110 to 170 GHz sub-band of a wider EM sweep
 snp2le -b convert core.s7p --mode universal --order 24 --fmin 110GHz --fmax 170GHz
+
+# fit at exactly order 11, where the search stops at 7 for every --order from 9 on
+snp2le -b convert wpd.s3p --mode universal --order 11 --fixed-order
 
 # enforce passivity only down to 1.05, keeping accuracy that strict enforcement would cost
 snp2le -b convert bpf.s2p --mode universal --order 13 --passivity-ceiling 1.05
