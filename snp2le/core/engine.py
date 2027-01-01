@@ -222,7 +222,8 @@ def _convert_universal(state, net, res, track, dc_net=None, dc_s=None):
                              passivity_ceiling=state.passivity_ceiling,
                              progress=track.sub("fit"), dc_net=dc_net,
                              prefer_strict=state.thermal_noise,
-                             convex_max_states=_convex_limit(state))
+                             convex_max_states=_convex_limit(state),
+                             fixed_order=state.fixed_order)
     res.ir = fit.ir
     res.physical = False
     res.n_poles = fit.n_poles
@@ -234,6 +235,11 @@ def _convert_universal(state, net, res, track, dc_net=None, dc_s=None):
     res.passivity_path = fit.passivity_path
     res.rms_error = fit.rms_error
     res.messages = fit.messages
+    if state.fixed_order:
+        order = max(2, int(state.max_order))
+        res.messages.append(f"fixed order: fitted at model order {order}, without the order search"
+                            + ("" if res.model_order == order else
+                               f", passivity enforcement fell back to order {res.model_order}"))
     limit = _convex_limit(state)
     if state.enforce_passivity and limit != ConverterState.convex_max_states:
         res.messages.append((f"convex refit limit {limit} states" if limit else "convex refit off")
