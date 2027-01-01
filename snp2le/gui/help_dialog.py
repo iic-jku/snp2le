@@ -283,7 +283,9 @@ model curve in the Plot view sits at this frequency.</li>
 shows a note instead.</li>
 <li><b>Netlist</b>: the generated text for each dialect, in three tabs. <b>Export</b> in
 the top bar writes it to a file, and its header
-names the snp2le version that wrote it. <b>Ngspice</b>
+names the snp2le version that wrote it. For another program, the command line also writes
+the circuit, the values and the fit figures as JSON (<tt>snp2le -b convert design.s2p
+--format json</tt>), which <b>Load design</b> refuses, since it is no saved design. <b>Ngspice</b>
 (Berkeley SPICE3, <tt>.spice</tt>), <b>VACASK</b> (Spectre syntax, <tt>.inc</tt>) and <b>Xyce</b> (SPICE syntax, <tt>.cir</tt>).
 Transformer coupling is emitted as a builtin <tt>mutual</tt> instance. Device models and
 OSDI loads come from your testbench, not the exported subcircuit. A universal macromodel's
