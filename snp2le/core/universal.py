@@ -538,13 +538,13 @@ def _fixed_fit(net, order: int, report=null_progress, notes=None):
     back, which keeps the order.
 
     Each response has order + 1 unknowns and two real equations per frequency point.  With more
-    unknowns than equations a fit is exact at the points and arbitrary between them, so such an
-    order is refused."""
+    unknowns than equations a fit can be exact at the points and arbitrary between them, so such
+    an order is refused."""
     order = max(2, int(order))
     if order + 1 > 2 * len(net.f):
         raise ValueError(f"the fixed model order {order} has more unknowns than {len(net.f)} "
-                         f"frequency points determine, the highest order is {2 * len(net.f) - 1}, "
-                         f"and a sound fit stays well below it")
+                         f"frequency points determine. Orders above {2 * len(net.f) - 1} are "
+                         f"refused, and a sound fit stays below the number of points")
     n_real = order % 2 + (2 if order >= _AUTO_FIT_INIT_ORDER else 0)
     vf = VectorFitting(net)
     report(0.0, "vector fitting")

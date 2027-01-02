@@ -8,6 +8,7 @@ has to go.  Run with: pytest -q
 """
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -95,6 +96,7 @@ def test_the_json_alone_rebuilds_every_netlist(path, options):
     for render, text in ((netlist.render_ngspice, res.ngspice),
                          (netlist.render_vacask, res.vacask), (netlist.render_xyce, res.xyce)):
         assert _body(render(ir)) == _body(text)
+    assert data["circuit"]["physical"] is (data["mode"] == "structure")
 
 
 def test_the_keys_are_the_documented_ones():
@@ -119,6 +121,8 @@ def test_a_structure_keeps_its_element_names(key):
     data = result_json.result_dict(*_convert(path, mode="structure", structure_key=key))
     assert " ".join(e["name"] for e in data["circuit"]["elements"]) == names
     assert [c["inductors"] for c in data["circuit"]["couplings"]] == coupled
+    if key == "inductor-pi":                                  # the label is not the name
+        assert [e["label"] for e in data["circuit"]["elements"]][:2] == ["L_s", "R_s"]
 
 
 @pytest.mark.parametrize("key, options, names", [
@@ -166,6 +170,8 @@ def test_structure_figures():
             if v["tolerance_percent"] is not None} == res.value_drift != {}
     data = result_json.result_dict(*_convert(_WPD, mode="structure", structure_key="wilkinson"))
     assert data["values"] and all(v["tolerance_percent"] is None for v in data["values"])
+    res.value_rows[0] = ("Q", float("inf"), "")               # a lossless winding
+    assert _strict(result_json.render(state, res))["values"][0]["value"] is None
 
 
 def test_the_checks_are_those_of_the_result():
@@ -192,6 +198,10 @@ def test_the_noise_state_and_the_noisy_resistors():
         "not added", [])
     assert noise(_WPD, mode="structure", structure_key="wilkinson-inphase") == (
         "thermal", ["Riso"])
+    # no resistor with noise is left, and the GUI's noise row calls that noiseless too
+    for path, key in ((_WPD, "wilkinson-inphase"), (_STRUCTURES["branchline"][0], "branchline")):
+        assert noise(path, mode="structure", structure_key=key, iso_resistor=False) == (
+            "noiseless", [])
 
 
 def test_a_failed_or_non_finite_conversion_has_no_result():
@@ -204,6 +214,47 @@ def test_a_failed_or_non_finite_conversion_has_no_result():
     res.ir.elements[0].value = float("inf")
     with pytest.raises(ValueError, match="Ls has no finite value"):
         result_json.result_dict(state, res)
+    state, res = _convert(_STRUCTURES["balun"][0], mode="structure", structure_key="balun")
+    res.ir.couplings[0] = (*res.ir.couplings[0][:2], float("nan"))
+    with pytest.raises(ValueError, match="coupling of L5 and L9 has no finite value"):
+        result_json.result_dict(state, res)
+    res.ok, res.error = False, ""
+    with pytest.raises(ValueError, match="the conversion failed"):
+        result_json.result_dict(state, res)
+
+
+def test_the_writer_refuses_nan(monkeypatch):
+    monkeypatch.setattr(result_json, "result_dict", lambda state, res: {"x": float("nan")})
+    with pytest.raises(ValueError):
+        result_json.render(None, None)
+
+
+def test_a_state_without_a_source():
+    state, res = _convert(_BPF, max_order=6)
+    for path in ("", None):
+        state.source_path = path
+        assert result_json.result_dict(state, res)["source"] is None
+
+
+def test_the_readme_example_prints_the_progress_of_the_fit(monkeypatch, capsys):
+    """A fit mutes sys.stdout, so a plain print in the callback showed nothing of it."""
+    with open(os.path.join(os.path.dirname(_EXAMPLES), "..", "README.md"), encoding="utf-8") as fh:
+        section = fh.read().split("### Use from another program")[1]
+    code = re.search(r"```python\n(.*?)```", section, re.S).group(1)
+    reports = []
+    convert = engine.convert
+
+    def counted(state, net, progress):
+        def report(fraction, message):
+            reports.append(message)
+            progress(fraction, message)
+        return convert(state, net, progress=report)
+
+    monkeypatch.setattr(engine, "convert", counted)
+    names = {}
+    exec(code.replace('"bpf.s2p"', repr(_BPF)), names)
+    assert names["data"]["fit"]["order"] == 13
+    assert len(capsys.readouterr().out.splitlines()) == len(reports) > 15
 
 
 def test_cli_writes_the_result_and_no_netlist(tmp_path, capsys, monkeypatch):
@@ -245,6 +296,19 @@ def test_cli_keeps_a_saved_design_when_the_conversion_fails(tmp_path, capsys):
     assert "no conversion result" in err and "removed" not in err
 
 
+@pytest.mark.parametrize("text, kept", [
+    ("[1, 2]", True), ("1", True), ('{"format": "other"}', True),
+    ("[" * 200000 + "]" * 200000, False)],                    # too deep for the parser
+    ids=["list", "number", "other-format", "too-deep"])
+def test_which_json_file_a_failed_conversion_leaves(tmp_path, capsys, text, kept):
+    out = tmp_path / "wpd.json"
+    out.write_text(text)
+    assert cli.main(["convert", _WPD, "--order", "6", "--no-passive", "--thermal-noise",
+                     "--format", "json", "-o", str(out), "--quiet"]) == 1
+    assert out.exists() is kept and "[FAIL]" in capsys.readouterr().err
+    assert cli._is_other_json(str(tmp_path / "missing.json")) is False
+
+
 def test_cli_goes_on_after_a_circuit_without_a_result(tmp_path, capsys, monkeypatch):
     """A value that is no finite number fails its own file, not the batch."""
     monkeypatch.chdir(tmp_path)
@@ -269,3 +333,4 @@ def test_a_result_is_refused_as_a_design():
     text = result_json.render(*_convert(_BPF, max_order=6))
     with pytest.raises(ValueError, match="conversion result"):
         ConverterState.from_json(text)
+    assert ConverterState.from_json('{"format": "other", "max_order": 9}').max_order == 9

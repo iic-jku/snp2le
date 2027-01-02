@@ -92,8 +92,8 @@ def test_an_order_the_points_cannot_determine_is_refused(points, order, ok):
     if ok:
         universal._fixed_fit(net, order)
     else:
-        with pytest.raises(ValueError, match=f"{points} frequency points determine, the highest "
-                                             f"order is {2 * points - 1}"):
+        with pytest.raises(ValueError, match=f"{points} frequency points determine. Orders "
+                                             f"above {2 * points - 1} are refused"):
             universal._fixed_fit(net, order)
 
 
@@ -148,6 +148,12 @@ def test_the_cli_fits_at_the_fixed_order(tmp_path):
     assert run.returncode == 0, run.stderr
     assert "order=11" in run.stdout and "fixed order: fitted at model order 11" in run.stdout + run.stderr
     assert "ignored" not in run.stdout + run.stderr
+
+
+def test_the_cli_searches_by_default(tmp_path):
+    run = _cli(_WPD, "--order", "11", "-o", str(tmp_path / "wpd.spice"))
+    assert run.returncode == 0, run.stderr
+    assert "order=7" in run.stdout and "fixed order" not in run.stdout + run.stderr
 
 
 def test_the_cli_names_a_fixed_order_structure_mode_ignores(tmp_path):

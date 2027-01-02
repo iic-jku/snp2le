@@ -215,7 +215,7 @@ Naming a `.sNp` file on the command line opens the GUI on it instead of the exam
 | `wpd_ihp-sg13g2.s3p` | order 7, RMS error 6.0e-5 | order 11: 4.4e-6 |
 | `blc_ihp-sg13g2.s4p` | order 9, RMS error 3.4e-6 | order 11: 2.0e-8, order 13: 1.8e-6 |
 
-A higher order is not always better, as the second row shows: its fit at order 13 is not passive by itself, and enforcement costs accuracy. So try a few orders and compare the RMS error. The RMS error is taken at the data points only, and an order close to twice their number fits them exactly and is wrong between them. So keep the order well below the number of points. An order that the points cannot determine, above twice their number less one, is refused. If the pole relocation runs out of iterations, the message line says so. When enforcement falls back to a lower order, the *order* line shows that one and the message line names both.
+A higher order is not always better, as the second row shows: its fit at order 13 is not passive by itself, and enforcement costs accuracy. So try a few orders and compare the RMS error. The RMS error is taken at the data points only. With an order above the number of points, a fit can match the points and be wrong between them, or fail. So keep the order well below the number of points. An order that the points cannot determine, above twice their number less one, is refused. If the pole relocation runs out of iterations, the message line says so. When enforcement falls back to a lower order, the *order* line shows that one and the message line names both.
 
 ### Passivity and the passivity ceiling
 
@@ -444,7 +444,7 @@ snp2le -b list-structures
 snp2le -b convert <file.sNp> [options]
 ```
 
-From a source checkout without installing, use `python -m snp2le -b ...` in place of `snp2le -b`. The exit code is non-zero if any conversion fails, and a failed conversion writes nothing and removes the files an earlier run left at its output paths, so a Makefile never takes an old netlist for the result. With several inputs, a file that fails, for whatever reason, is reported as `[FAIL]` and the rest are still converted. Without `-b`, a single file argument opens the GUI on that file instead (see [Run the GUI](https://github.com/iic-jku/snp2le#run-the-gui)).
+From a source checkout without installing, use `python -m snp2le -b ...` in place of `snp2le -b`. The exit code is non-zero if any conversion fails, and a failed conversion writes nothing and removes the files an earlier run left at its output paths, so a Makefile never takes an old netlist for the result. Only a JSON file that is no conversion result, such as a saved design named with `-o` by mistake, is left in place, with a warning. A conversion that succeeds overwrites whatever is at its output path. With several inputs, a file that fails, for whatever reason, is reported as `[FAIL]` and the rest are still converted. Without `-b`, a single file argument opens the GUI on that file instead (see [Run the GUI](https://github.com/iic-jku/snp2le#run-the-gui)).
 
 ### `convert` options
 
@@ -571,31 +571,42 @@ snp2le -b convert snp2le/examples/bpf_ihp-sg13g2.s2p \
   - `F` (CCCS) drives `value` x the current of the `V` element named in `ctrl[0]`, in the same direction as `G`.
   - `E` (VCVS) sets V(`nodes[0]`) - V(`nodes[1]`) to `value` x (V(`ctrl[0]`) - V(`ctrl[1]`)).
   - A coupling is two coils and their k, with the dot at the first node of each. k can be negative, as it is for the bundled balun. VACASK takes only 0 to 1, so swap the nodes of one of the two coils there and drop the sign.
-- **`noisy`** is true for a resistor with thermal noise. The others must be simulated without it (`noisy=0` in the netlists), or the circuit's noise is wrong.
-- **`values`** is the table of `--values` and `--tolerances`. `tolerance_percent` is null for a value without one, and `value` is null where it is not finite, such as the Q of a lossless winding.
-- **`fit`** holds the band in Hz, the errors and the checks, with null for a figure the mode does not have or that could not be computed. `passive` is judged against `passivity_ceiling`, so with a ceiling above 1 it can be true with a `sigma_max` above 1. `noise` is `thermal` (always for a structure model) or `noiseless`, or `not added` when thermal noise was asked for and the model cannot carry it, a case in which the CLI writes no file. `dc_pinned` is null when the file has no 0 Hz sample or the pin is off.
+- **`noisy`** is true for a resistor with thermal noise. The others must be simulated without it, or the circuit's noise is wrong: the netlists write `noisy=0` for Ngspice and VACASK, and a controlled source in place of the resistor for Xyce, which has no such switch.
+- **`values`** is the table of `--values` and `--tolerances`. `unit` is `H`, `F`, `Ω` or empty. `tolerance_percent` is null for a value without one, and `value` is null where it is not finite, such as the Q of a lossless winding. The labels here and in `label` are for display and can change, so find an element by its `name`.
+- **`fit`** holds the figures of the fit, with null for one the mode does not have or that could not be computed:
+  - `f_min` and `f_max` are the first and last frequency in Hz the model is compared with the data at, without a 0 Hz sample. They follow the fit range. A wideband inductor may be fitted to a part of it, which a note then names.
+  - `rms_error` is the RMS of |S of the model - S of the data| over those frequencies and all S-parameters, an absolute number.
+  - `f_extract` is the data point in Hz a structure was extracted at, the one closest to `--fext`. The dividers, the branch-line coupler and the balun pick one themselves when `--fext` is outside the data.
+  - `order` is the model order, the number of states per port, and `poles` the number of poles with a complex pair counted once.
+  - `passive` is judged against `passivity_ceiling`, so with a ceiling above 1 it can be true with a `sigma_max` above 1.
+  - `dc_solvable` says whether the DC operating point of the circuit is solvable. `dc_pinned` is true when the model was pinned to the file's 0 Hz sample, false when the pin was skipped, for which a note gives the reason, and null when the file has no such sample or the pin is off.
+  - `noise` is `thermal` or `noiseless`, which a structure model without a noisy resistor is too, or `not added` when thermal noise was asked for and the model cannot carry it, a case in which the CLI writes no file.
 - **`notes`** are the lines the CLI prints as `note:`.
 
 A Python program can call the converter itself, which saves the start-up time of a process per file and reports progress:
 
 ```python
+import sys
 from snp2le.core import engine, io, result_json
 from snp2le.core.state import ConverterState
 
+out = sys.stdout                                  # a fit mutes sys.stdout while it runs
 state = ConverterState(max_order=13, source_path="bpf.s2p")
 res = engine.convert(state, io.load_touchstone(state.source_path),
-                     progress=lambda fraction, message: print(f"{fraction:4.0%} {message}"))
+                     progress=lambda fraction, message: print(f"{fraction:4.0%} {message}", file=out))
 if res.ok:
     data = result_json.result_dict(state, res)    # what --format json writes, as a dict
 else:
     print(res.error)
 ```
 
+A universal fit mutes `sys.stdout` and `sys.stderr` of the whole process while it runs, so a print from another thread is lost too. Pass `result_dict` the same `state` the conversion ran with.
+
 These stay stable from release to release, and everything else in `snp2le.core` can change in any of them:
 
 - **The JSON keys.** A key can be added at any time, so ignore one you do not know. `schema` goes up when a key is removed, renamed or changes its meaning, and when `mode`, `kind` or `noise` gets a new value.
 - **The element names of the structure models**, except the wideband inductors, whose elements follow the fit. Only two options change which elements there are: `--stages` sets the number of sections of `tline-rlgc`, and `--no-iso-r` leaves out `Riso` of `wilkinson-inphase` and the arm resistors `R0` to `R3` of `branchline`, which then has a noiseless 1 µΩ `Rloop` in one arm.
-- **In Python**, what the example uses: `io.load_touchstone`, `engine.convert` with its `progress` callback, `result_json.result_dict`, `ConverterState` with its fields, which are the keys of a saved design, and of the result `ok`, `error`, `freq`, `data_s` and `model_s` (the band and the S-parameters of the file and the model).
+- **In Python**, what the example uses: `io.load_touchstone`, `engine.convert` with its `progress` callback, `result_json.result_dict`, `ConverterState` with its fields, which are the keys of a saved design, and of the result `ok`, `error`, `freq`, `data_s` and `model_s` (the frequencies and the S-parameters of the data and the model, without the 0 Hz sample and, for ports without one shared real reference impedance, renormalised to 50 ohm).
 
 
 ## Available structures
