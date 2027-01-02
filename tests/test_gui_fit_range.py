@@ -225,7 +225,7 @@ def test_a_design_with_its_own_dc_pin_settings_names_them_until_reset(tmp_path, 
 
     def settle():                       # also through the debounce a control change starts
         deadline = time.time() + _TIMEOUT
-        while _settle(w)._timer.isActive():
+        while _settle(w)._timer.isActive() or w._fit.busy():
             assert time.time() < deadline, "the debounce never fired"
             app.processEvents()
             time.sleep(0.01)
@@ -260,7 +260,7 @@ def test_a_design_with_a_fixed_order_ticks_the_box_until_reset(tmp_path, monkeyp
 
     def settle():                       # also through the debounce a control change starts
         deadline = time.time() + _TIMEOUT
-        while _settle(w)._timer.isActive():
+        while _settle(w)._timer.isActive() or w._fit.busy():
             assert time.time() < deadline, "the debounce never fired"
             app.processEvents()
             time.sleep(0.01)
