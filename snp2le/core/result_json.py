@@ -7,7 +7,8 @@ lists, strings, numbers, booleans and None only.  `--format json` writes it to a
 program that calls the engine itself can take the dict.
 
 The keys are a contract, documented in the README (Use from another program).  A key may be
-added at any time.  Removing or renaming one, or changing what it means, raises SCHEMA.
+added at any time.  Removing or renaming one, changing what it means, or a new value of
+`mode`, `kind` or `noise` raises SCHEMA.
 """
 from __future__ import annotations
 import json
@@ -45,17 +46,26 @@ def _element(e, ir):
     }
 
 
+def _coupling(a, b, k):
+    k = _number(k)
+    if k is None:
+        raise ValueError(f"the coupling of {a} and {b} has no finite value")
+    return {"inductors": [a, b], "k": k}
+
+
 def _noise(res):
-    if res.physical:
-        return "thermal"                              # its resistors are real loss
+    if res.physical:                                  # its resistors are real loss, if it has any
+        noisy = any(e.kind == "R" and not _silenced(e, res.ir) for e in res.ir.elements)
+        return "thermal" if noisy else "noiseless"    # as the GUI's noise row says
     if res.noise is None:
         return "noiseless"
     return "thermal" if res.noise.ok else "not added"
 
 
 def result_dict(state, res) -> dict:
-    """The conversion `res` of `state` as plain data.  Raises ValueError for a conversion that
-    failed or whose circuit holds a value that is no finite number."""
+    """The conversion `res` of `state` as plain data.  `state` is the one the conversion ran
+    with, since the source and the structure key are read from it.  Raises ValueError for a
+    conversion that failed or whose circuit holds a value that is no finite number."""
     if not res.ok:
         raise ValueError(res.error or "the conversion failed")
     ir = res.ir
@@ -64,7 +74,7 @@ def result_dict(state, res) -> dict:
         "format": RESULT_FORMAT,
         "schema": SCHEMA,
         "version": __version__,
-        "source": os.path.basename(state.source_path) or None,
+        "source": os.path.basename(state.source_path or "") or None,
         "mode": res.mode,
         "structure": None if universal else state.structure_key,
         "circuit": {
@@ -72,7 +82,7 @@ def result_dict(state, res) -> dict:
             "ground": GROUND,
             "physical": bool(ir.physical),
             "elements": [_element(e, ir) for e in ir.elements],
-            "couplings": [{"inductors": [a, b], "k": float(k)} for a, b, k in ir.couplings],
+            "couplings": [_coupling(a, b, k) for a, b, k in ir.couplings],
         },
         "values": [{"label": label, "value": _number(value), "unit": unit,
                     "tolerance_percent": _number(res.value_drift.get(label))}

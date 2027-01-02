@@ -50,7 +50,8 @@ Globs are expanded.  With --format both, two files are written per input (Ngspic
 VACASK), with --format all three (plus Xyce).  --format json writes one file that holds the
 result for another program (result_json.py) and no netlist.  The exit code is
 non-zero if any conversion or a requested simulation fails.  A failed conversion writes
-nothing and removes the files an earlier run left at its output paths.
+nothing and removes the files an earlier run left at its output paths, except a JSON file
+that is no conversion result, such as a saved design.
 """
 from __future__ import annotations
 import argparse
@@ -281,7 +282,7 @@ def _is_other_json(path):
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
-    except (OSError, ValueError):                     # a netlist, or a result cut short
+    except (OSError, ValueError, RecursionError):     # a netlist, or a result cut short
         return False
     return not (isinstance(data, dict) and data.get("format") == RESULT_FORMAT)
 
